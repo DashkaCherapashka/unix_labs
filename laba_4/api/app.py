@@ -4,7 +4,6 @@ import uuid
 import os
 import json
 import signal
-import sys
 import threading
 
 app = Flask(__name__)
