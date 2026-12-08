@@ -2,7 +2,6 @@
 #include <linux/kernel.h>
 #include <linux/fs.h>
 #include <linux/blkdev.h>
-#include <linux/genhd.h>
 #include <linux/bio.h>
 #include <linux/uaccess.h>
 
@@ -25,24 +24,15 @@ static void block_zero_request_fn(struct request_queue *q)
             struct req_iterator iter;
 
             rq_for_each_segment(bvec, req, iter) {
-                void *buffer;
-                unsigned long len;
-                struct page *page;
-                unsigned int offset;
-
-                page = bvec.bv_page;
-                offset = bvec.bv_offset;
-                len = bvec.bv_len;
-
-                buffer = kmap_atomic(page);
-                memset(buffer + offset, 0, len);
+                void *buffer = kmap_atomic(bvec.bv_page);
+                memset(buffer + bvec.bv_offset, 0, bvec.bv_len);
                 kunmap_atomic(buffer);
             }
-            
-            blk_end_request(req, BLK_STS_OK);
+
+            blk_end_request_all(req, 0);
         } else {
             printk(KERN_WARNING "block_zero: Write operation not supported\n");
-            blk_end_request(req, BLK_STS_IOERR);
+            blk_end_request_all(req, -EIO);
         }
     }
 }
@@ -53,13 +43,13 @@ static const struct block_device_operations fops = {
 
 static int __init block_zero_init(void)
 {
-    int err;
-
     major_number = register_blkdev(0, DEVICE_NAME);
     if (major_number <= 0) {
         printk(KERN_ALERT "block_zero: Failed to register block device\n");
         return -EBUSY;
     }
+
+    spin_lock_init(&lock);
 
     queue = blk_init_queue(block_zero_request_fn, &lock);
     if (!queue) {
@@ -81,7 +71,7 @@ static int __init block_zero_init(void)
     gd->fops = &fops;
     gd->private_data = queue;
     strcpy(gd->disk_name, DEVICE_NAME);
-    
+
     set_capacity(gd, N_SECTORS);
 
     add_disk(gd);
